@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Patchwright</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="bar">
+  <button data-act="open">Open…</button>
+  <button data-act="save" id="save">Save</button>
+  <button data-act="saveAs" id="saveAs">Save as…</button>
+  <span class="gap"></span>
+  <button data-act="undo" id="undo">Undo</button>
+  <button data-act="redo" id="redo">Redo</button>
+  <span id="file"></span>
+  <button data-act="backup">Back up Helix…</button>
+</header>
+<div id="notice" role="status" hidden></div>
+<main id="main"></main>
+<dialog id="picker"></dialog>
+<dialog id="dialog"></dialog>
+<div id="toast" role="alert" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

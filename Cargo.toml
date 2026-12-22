@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "app", "vendor/hx-proto", "vendor/hx-catalog", "vendor/hx-usb"]
+default-members = ["crates/core", "crates/cli"]
+
+# The vendored crates inherit these.
+[workspace.package]
+version = "0.13.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/crmne/tonepush"
+rust-version = "1.87"
+
+[workspace.dependencies]
+hx-proto = { path = "vendor/hx-proto" }
+hx-catalog = { path = "vendor/hx-catalog" }
+hx-usb = { path = "vendor/hx-usb" }
+patchwright-core = { path = "crates/core" }
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+# Key order and exact numbers must survive a load and save.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

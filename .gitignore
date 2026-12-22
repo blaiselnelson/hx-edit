@@ -1,0 +1,15 @@
+/target
+/app/gen
+.DS_Store
+
+# Line 6 files and personal presets never belong in this repository.
+Contents.zip
+*.models
+*.sym
+*.hxb
+*.hls
+*.hlx
+*.hxbundle/
+HX_ModelCatalog.*
+HelixControls.json
+HelixModelDefs.bin

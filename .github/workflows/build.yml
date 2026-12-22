@@ -1,0 +1,38 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked -p patchwright-core -p patchwright-cli -p hx-proto -p hx-catalog -p hx-usb
+
+  mac:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin
+        working-directory: app
+      - run: >
+          cargo build --locked --release -p patchwright-cli
+          && ./target/release/patchwright devices
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Patchwright-mac
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error

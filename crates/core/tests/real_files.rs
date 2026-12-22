@@ -236,3 +236,86 @@ fn a_device_backup_can_be_viewed_but_not_edited() {
             .is_err()
     );
 }
+
+/// Every name that snapshots, controllers, footswitches and amps use must
+/// belong to a node that exists.
+fn check_references(preset: &Value) {
+    let tone = preset["tone"].as_object().unwrap();
+    let mut holders = vec![&tone["global"]];
+    holders.extend(
+        ["controller", "footswitch"]
+            .iter()
+            .filter_map(|k| tone.get(*k)),
+    );
+    for n in 0..8 {
+        if let Some(s) = tone.get(&format!("snapshot{n}")) {
+            holders.extend(["blocks", "controllers"].iter().filter_map(|k| s.get(*k)));
+        }
+    }
+    for path in ["dsp0", "dsp1"] {
+        for holder in &holders {
+            for key in holder
+                .get(path)
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(|(k, _)| k)
+            {
+                assert!(tone[path].get(key).is_some(), "{key} is named but missing");
+            }
+        }
+        let nodes = tone[path].as_object().unwrap();
+        for node in nodes.values() {
+            if let Some(cab) = node.get("@cab").and_then(Value::as_str) {
+                assert!(nodes.contains_key(cab), "{cab} is named but missing");
+            }
+        }
+        let count = nodes
+            .keys()
+            .filter(|k| edit::block_number(k).is_some())
+            .count();
+        assert!(
+            (0..count).all(|n| nodes.contains_key(&format!("block{n}"))),
+            "a gap in the numbers"
+        );
+    }
+}
+
+#[test]
+fn edits_to_real_presets_leave_no_loose_ends() {
+    let Some((_dir, catalog, docs)) = setup() else {
+        return;
+    };
+    let (mut removed, mut changed, mut added) = (0, 0, 0);
+    for preset in presets(&docs) {
+        check_references(preset);
+        for (path, key, node) in nodes(preset) {
+            if edit::block_number(&key).is_none() {
+                continue;
+            }
+            let at = At { path, node: &key };
+            let mut copy = preset.clone();
+            edit::remove_block(&mut copy, &at).unwrap();
+            check_references(&copy);
+            removed += 1;
+
+            // Put the same kind of block back in the space.
+            let cell = edit::Cell {
+                row: node["@path"].as_i64().unwrap_or(0),
+                position: node["@position"].as_i64().unwrap(),
+            };
+            let model = node["@model"].as_str().unwrap();
+            if edit::add_block(&mut copy, &catalog, path, cell, model, false).is_ok() {
+                check_references(&copy);
+                added += 1;
+            }
+            let mut copy = preset.clone();
+            if edit::change_model(&mut copy, &catalog, &at, "HD2_DelaySimpleDelay", true).is_ok() {
+                check_references(&copy);
+                changed += 1;
+            }
+        }
+    }
+    println!("{removed} removed, {added} added back, {changed} changed");
+    assert!(added > 0 && changed > 0);
+}

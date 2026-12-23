@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    branches: [trunk]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -9,15 +11,19 @@ permissions:
 
 concurrency:
   group: ${{ github.ref }}
-  cancel-in-progress: true
+  # Never stop a run on trunk: it may be publishing a release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The rules on trunk require a check with this exact name.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked -p rigkeeper-core -p rigkeeper-cli -p hx-proto -p hx-catalog -p hx-usb
+      - if: hashFiles('ui/tests/*.test.js') != ''
+        run: node --test ui/tests/*.test.js
 
   mac:
     needs: test
@@ -57,9 +63,11 @@ jobs:
           path: /tmp/window.png
           if-no-files-found: ignore
 
-  # A new version number in app/tauri.conf.json publishes a new release.
+  # A new version number in app/tauri.conf.json publishes a new release once
+  # it is on trunk.
   release:
     needs: mac
+    if: github.ref == 'refs/heads/trunk'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

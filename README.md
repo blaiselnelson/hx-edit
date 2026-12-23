@@ -77,6 +77,10 @@ own HX Edit and exports; see `crates/core/tests/real_files.rs`.
 
 ## Contributing
 
+Changes reach `trunk` through a pull request whose `test` check passes. A new
+version number in `app/tauri.conf.json` publishes a release once it is on
+`trunk`.
+
 Don't add Line 6 files, artwork or text, or presets that aren't yours to
 share. `.gitignore` blocks the usual ones.
 

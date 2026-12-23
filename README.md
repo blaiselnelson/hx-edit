@@ -48,8 +48,11 @@ Keep a full backup made with HX Edit as well.
 3. Open a preset, setlist or backup that you exported from HX Edit.
 
 When it opens, Rigkeeper asks GitHub whether there is a newer release, and
-shows a notice if so. It sends nothing about you or your presets, never
-installs anything itself, and works the same without the internet.
+shows a notice if so. If you choose **Install**, it downloads the release,
+checks that it was signed with this project's key, and swaps it in for the next
+time Rigkeeper starts. It sends nothing about you or your presets, never
+installs anything you haven't agreed to, and works the same without the
+internet.
 
 To back up over USB, quit HX Edit, connect the Helix and choose **Back up
 Helix**. The backup is a folder holding the Helix's own data. Rigkeeper can
@@ -95,8 +98,13 @@ vendored tests writes to it.
 ## Contributing
 
 Changes reach `trunk` through a pull request whose `test` check passes. A new
-version number in `app/tauri.conf.json` publishes a release once it is on
-`trunk`.
+version number in `app/tauri.conf.json` starts a release once it is on `trunk`,
+and the release waits for approval in the `release` environment.
+
+That environment holds the private half of the key that signs updates. The
+public half is `pubkey` in `app/tauri.conf.json`. If the private key is lost,
+installed copies can't update themselves any more, and everyone has to download
+the next version by hand.
 
 Don't add Line 6 files, artwork or text, or presets that aren't yours to
 share. `.gitignore` blocks the usual ones.

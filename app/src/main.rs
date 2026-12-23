@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -14,6 +16,7 @@ struct Shared {
     app: Mutex<App>,
     backing_up: AtomicBool,
     cancel: AtomicBool,
+    updating: AtomicBool,
 }
 
 #[tauri::command(async)]
@@ -52,19 +55,43 @@ fn cancel_back_up(shared: State<Shared>) {
     shared.cancel.store(true, Ordering::SeqCst);
 }
 
-/// Open a release's page in the browser. The page asks for a version, never
-/// an address, so nothing downloaded can choose where this goes.
+/// Open a release's page in the browser.
 #[tauri::command]
 fn show_release(version: &str) -> Result<(), String> {
-    let plain = version.split('.').count() == 3
-        && version
-            .split('.')
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
-    if !plain {
-        return Err("That is not a version number.".into());
+    tauri_plugin_opener::open_url(update::page(version)?, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Called once the person has agreed to install this version.
+#[tauri::command]
+async fn install_update(
+    handle: AppHandle,
+    shared: State<'_, Shared>,
+    version: String,
+) -> Result<(), String> {
+    if shared.updating.swap(true, Ordering::SeqCst) {
+        return Err("An update is already being installed.".into());
     }
-    let page = format!("https://github.com/blaiselnelson/hx-edit/releases/tag/v{version}");
-    tauri_plugin_opener::open_url(page, None::<&str>).map_err(|e| e.to_string())
+    let mut shown = None;
+    let result = update::install(&handle, &version, |done, total| {
+        let percent = total.filter(|t| *t > 0).map(|t| done * 100 / t);
+        if percent != shown {
+            shown = percent;
+            let _ = handle.emit("update-progress", percent);
+        }
+    })
+    .await;
+    shared.updating.store(false, Ordering::SeqCst);
+    result
+}
+
+/// Called once an update is installed and the person has agreed to lose
+/// unsaved changes.
+#[tauri::command]
+fn restart(handle: AppHandle, shared: State<Shared>) -> Result<(), String> {
+    if shared.backing_up.load(Ordering::SeqCst) {
+        return Err("A backup is running. Stop it before restarting.".into());
+    }
+    handle.restart()
 }
 
 /// Called once the person has agreed to lose unsaved changes.
@@ -145,10 +172,12 @@ fn menu(handle: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shared {
             app: Mutex::new(App::new(data_folder())),
             backing_up: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
+            updating: AtomicBool::new(false),
         })
         .menu(menu)
         .on_menu_event(|handle, event| match event.id().as_ref() {
@@ -168,6 +197,8 @@ fn main() {
             back_up,
             cancel_back_up,
             show_release,
+            install_update,
+            restart,
             quit
         ])
         .run(tauri::generate_context!())

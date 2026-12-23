@@ -141,6 +141,7 @@ async function start({ version = "0.2.0", fetch, invoke = () => undefined, picks
       await settle();
     },
     progress: (payload) => listeners["backup-progress"]({ payload }),
+    updateProgress: (payload) => listeners["update-progress"]({ payload }),
     async click(box, text) {
       context.document.getElementById(box).click(text);
       await settle();

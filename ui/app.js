@@ -680,6 +680,10 @@ async function newestRelease() {
  */
 async function checkForUpdates(asked) {
   if (!tauri) return;
+  if (updating) {
+    $("update").hidden = false;
+    return;
+  }
   let mine, latest;
   try {
     mine = await tauri.app.getVersion();
@@ -695,13 +699,52 @@ async function checkForUpdates(asked) {
     return;
   }
   if (!asked && localStorage.getItem("skippedVersion") === version) return;
-  const bar = $("update");
-  bar.replaceChildren(
-    el("span", {}, `Rigkeeper ${version} is available. You have ${mine}.`),
-    el("button", { class: "main", onclick: () => attempt(() => tauri.core.invoke("show_release", { version })) }, "See the download"),
-    el("button", { onclick: () => { localStorage.setItem("skippedVersion", version); bar.hidden = true; } }, "Skip this version"),
-    el("button", { onclick: () => (bar.hidden = true) }, "Not now"));
-  bar.hidden = false;
+  updateBar(
+    `Rigkeeper ${version} is available. You have ${mine}.`,
+    ["Install", () => installUpdate(version)],
+    ["What’s new", () => showRelease(version)],
+    ["Skip this version", () => { localStorage.setItem("skippedVersion", version); $("update").hidden = true; }],
+    ["Not now", hideUpdateBar]);
+}
+
+// From when an update starts downloading until the app restarts or it fails.
+let updating = false;
+
+function updateBar(text, ...buttons) {
+  $("update").replaceChildren(
+    el("span", {}, text),
+    ...buttons.map(([label, onclick], i) => el("button", { class: i ? "" : "main", onclick }, label)));
+  $("update").hidden = false;
+}
+const hideUpdateBar = () => ($("update").hidden = true);
+const showRelease = (version) => attempt(() => tauri.core.invoke("show_release", { version }));
+
+/** The Rust side downloads it, checks who signed it and puts it in place. */
+async function installUpdate(version) {
+  if (updating) return;
+  updating = true;
+  updateBar(`Downloading Rigkeeper ${version}…`);
+  const stop = await tauri.event.listen("update-progress", ({ payload }) => {
+    if (payload !== null) updateBar(payload < 100 ? `Downloading Rigkeeper ${version}… ${payload}%` : `Installing Rigkeeper ${version}…`);
+  });
+  try {
+    await tauri.core.invoke("install_update", { version });
+  } catch (error) {
+    updating = false;
+    updateBar(`Rigkeeper ${version} wasn’t installed, so you can keep using this version. ${error}`,
+      ["Download it yourself", () => showRelease(version)],
+      ["Not now", hideUpdateBar]);
+    return;
+  } finally {
+    stop();
+  }
+  updateBar(`Rigkeeper ${version} is installed. Restart to start using it.`,
+    ["Restart", restart],
+    ["Later", hideUpdateBar]);
+}
+
+async function restart() {
+  if (await mayDiscard()) await attempt(() => tauri.core.invoke("restart"));
 }
 
 // ------------------------------------------------------------------- start

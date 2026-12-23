@@ -9,10 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its older run. Runs on trunk are
+# left alone: one may be publishing a release, or waiting for approval to.
 concurrency:
-  group: ${{ github.ref }}
-  # Never stop a run on trunk: it may be publishing a release.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # The rules on trunk require a check with this exact name.
@@ -51,10 +52,18 @@ jobs:
           kill -0 $app
           screencapture -x /tmp/window.png || true
           kill $app
+      # What Rigkeeper downloads to update itself. Without this setting, tar
+      # adds files that break the app's signature.
+      - name: Pack the app and test updating to it
+        run: |
+          export COPYFILE_DISABLE=1 RIGKEEPER_PACKAGE="$PWD/target/Rigkeeper.app.tar.gz"
+          tar -czf "$RIGKEEPER_PACKAGE" -C /tmp Rigkeeper.app
+          cargo test --locked -p rigkeeper-app
+      - run: mkdir dist && cp target/universal-apple-darwin/release/bundle/dmg/*.dmg target/Rigkeeper.app.tar.gz dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Rigkeeper-mac
-          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: dist
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -63,28 +72,71 @@ jobs:
           if-no-files-found: ignore
 
   # A new version number in app/tauri.conf.json publishes a new release once
-  # it is on trunk.
-  release:
+  # it is on trunk and the release has been approved.
+  version:
     needs: mac
     if: github.ref == 'refs/heads/trunk'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+    outputs:
+      new: ${{ steps.check.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          version="$(jq -r .version app/tauri.conf.json)"
+          published="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+          if grep -qxF "v$version" <<< "$published"; then
+            echo "v$version is already published."
+          else
+            echo "new=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The "release" environment holds the signing key. It lets only trunk in,
+  # and only after a reviewer approves. Nothing else may use the key.
+  release:
+    needs: version
+    if: needs.version.outputs.new != ''
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.new }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: Rigkeeper-mac
-          path: dmg
-      - run: |
-          version="v$(jq -r .version app/tauri.conf.json)"
-          if gh release view "$version" > /dev/null 2>&1; then
-            echo "$version is already published."
-          else
-            gh release create "$version" dmg/*.dmg --prerelease --target "$GITHUB_SHA" \
-              --title "Rigkeeper $version" --notes-file docs/release-notes.md
-          fi
+          path: dist
+      - name: Install the signing tools
+        run: |
+          npm install --prefix /tmp/tauri --ignore-scripts @tauri-apps/cli@2.13.1
+          sudo apt-get update -q && sudo apt-get install -qy minisign
+      - name: Sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.MAC_APP_UPDATE_KEY_PASSWORD }}
+        run: /tmp/tauri/node_modules/.bin/tauri signer sign --app-version "$VERSION" dist/Rigkeeper.app.tar.gz > /dev/null
+      # An update signed with any other key would be refused by every copy of
+      # Rigkeeper, so stop before publishing it.
+      - name: Check it against the key inside the app
+        run: |
+          jq -r .plugins.updater.pubkey app/tauri.conf.json | base64 -d > /tmp/key.pub
+          base64 -d dist/Rigkeeper.app.tar.gz.sig > /tmp/update.minisig
+          minisign -Vm dist/Rigkeeper.app.tar.gz -x /tmp/update.minisig -p /tmp/key.pub
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          jq -n --arg version "$VERSION" --rawfile signature dist/Rigkeeper.app.tar.gz.sig \
+            --arg url "https://github.com/$GH_REPO/releases/download/v$VERSION/Rigkeeper.app.tar.gz" \
+            '{$version, platforms: ({url: $url, signature: ($signature | rtrimstr("\n"))}
+              | {"darwin-aarch64": ., "darwin-x86_64": .})}' > dist/latest.json
+          gh release create "v$VERSION" dist/*.dmg dist/Rigkeeper.app.tar.gz dist/latest.json \
+            --prerelease --target "$GITHUB_SHA" --title "Rigkeeper v$VERSION" --notes-file docs/release-notes.md

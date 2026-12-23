@@ -1,8 +1,9 @@
-**New:** Patchwright is now called Rigkeeper. It brings over the HX Edit data you
-imported before, so you can delete the old Patchwright app.
+**New:** Rigkeeper can now install its own updates. When there is a newer
+version, choose Install, then Restart. It only accepts updates signed with this
+project's key.
 
-Rigkeeper now tells you when a newer version is available. You can
-also choose Rigkeeper > Check for Updates.
+**Coming from 0.2.0 or earlier:** install this version by hand, as below. Updates after it
+can install themselves.
 
 This is an early test version for Mac (Apple silicon and Intel).
 

@@ -1,6 +1,6 @@
 [package]
 name = "rigkeeper-app"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 description = "Rigkeeper's window"
@@ -14,3 +14,12 @@ serde_json.workspace = true
 tauri = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
+
+[dev-dependencies]
+base64 = "0.23.1"
+flate2 = "1.1.11"
+minisign = "0.11.0"
+tar = "0.4.47"
+tauri = { version = "2", features = ["test"] }
+tempfile = "3.27.0"

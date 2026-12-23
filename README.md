@@ -64,9 +64,6 @@ You need [Rust](https://rustup.rs) and Node.js.
 For the command-line tool, run `cargo run -p rigkeeper-cli`. To work on the
 window in a browser, run `cargo run -p rigkeeper-cli --example preview`.
 
-`cargo test` needs no Line 6 files. More checks run if you point it at your
-own HX Edit and exports; see `crates/core/tests/real_files.rs`.
-
 | Folder | Holds |
 |---|---|
 | `crates/core` | File formats, editing rules, reading from the device |
@@ -74,6 +71,26 @@ own HX Edit and exports; see `crates/core/tests/real_files.rs`.
 | `app` | The Mac app's shell, made with Tauri |
 | `ui` | The window: plain HTML, CSS and JavaScript |
 | `vendor` | Helix protocol code from TonePush |
+
+## Tests
+
+    cargo test -p rigkeeper-core -p rigkeeper-cli
+    node --test ui-tests/*.test.js
+
+These run on every pull request, along with the vendored code's own tests.
+They need no Helix and no Line 6 files: every preset, model and reply from a
+Helix in them is made up.
+
+So they can't show that a real Helix or HX Edit accepts a file Rigkeeper
+saved, that a real Helix answers a backup the way the pretend one does, that
+a preset sounds the same, or that the window looks right. The Mac app's
+shell in `app` has no tests of its own. GitHub only checks that it builds and
+starts.
+
+To check against your own HX Edit and exported files, follow the note at the
+top of `crates/core/tests/real_files.rs`. Don't run
+`cargo test --workspace -- --ignored` with a pedal connected: one of the
+vendored tests writes to it.
 
 ## Contributing
 

@@ -2712,6 +2712,7 @@ version = "0.1.0"
 dependencies = [
  "rigkeeper-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

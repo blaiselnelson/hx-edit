@@ -37,9 +37,9 @@ Keep a full backup made with HX Edit as well.
 
 ## Getting started
 
-1. Download `Patchwright-mac` from the latest run under this repository's
-   **Actions** tab, unzip it, and drag the app to Applications. It is not
-   notarized by Apple, so the first time you open it macOS will stop you. Go to
+1. Download the `.dmg` file from this repository's
+   [Releases](https://github.com/blaiselnelson/hx-edit/releases) page, open it,
+   and drag Patchwright to Applications. It is not notarized by Apple, so the first time you open it macOS will stop you. Go to
    System Settings > Privacy & Security and choose Open Anyway.
 2. Choose **Import from HX Edit**. Model names and setting ranges belong to
    Line 6, so they aren't included here. Patchwright copies them from your

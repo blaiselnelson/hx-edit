@@ -31,8 +31,53 @@ jobs:
       - run: >
           cargo build --locked --release -p patchwright-cli
           && ./target/release/patchwright devices
+      - name: Check the disk image and start the app from it
+        run: |
+          mkdir /tmp/image
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/image target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          ls -l /tmp/image
+          test -L /tmp/image/Applications
+          cp -R /tmp/image/Patchwright.app /tmp/
+          hdiutil detach /tmp/image
+          codesign --verify --deep --strict --verbose=2 /tmp/Patchwright.app
+          lipo -archs /tmp/Patchwright.app/Contents/MacOS/*
+          /tmp/Patchwright.app/Contents/MacOS/patchwright-app & app=$!
+          sleep 15
+          kill -0 $app
+          screencapture -x /tmp/window.png || true
+          kill $app
       - uses: actions/upload-artifact@v4
         with:
           name: Patchwright-mac
           path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window
+          path: /tmp/window.png
+          if-no-files-found: ignore
+
+  # A new version number in app/tauri.conf.json publishes a new release.
+  release:
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Patchwright-mac
+          path: dmg
+      - run: |
+          version="v$(jq -r .version app/tauri.conf.json)"
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "$version is already published."
+          else
+            gh release create "$version" dmg/*.dmg --prerelease --target "$GITHUB_SHA" \
+              --title "Patchwright $version" --notes-file docs/release-notes.md
+          fi

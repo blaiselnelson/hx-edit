@@ -117,18 +117,29 @@ jobs:
         run: |
           npm install --prefix /tmp/tauri --ignore-scripts @tauri-apps/cli@2.13.1
           sudo apt-get update -q && sudo apt-get install -qy minisign
+      # MAC_APP_UPDATE_KEY_PASSWORD may be missing: the key needn't have one.
       - name: Sign the update
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.MAC_APP_UPDATE_KEY_PASSWORD }}
-        run: /tmp/tauri/node_modules/.bin/tauri signer sign --app-version "$VERSION" dist/Rigkeeper.app.tar.gz > /dev/null
+        run: |
+          stop() { echo "::error::$1 Nothing was published."; exit 1; }
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] ||
+            stop "The release environment has no MAC_APP_UPDATE_KEY."
+          base64 -d <<< "$TAURI_SIGNING_PRIVATE_KEY" 2> /dev/null | grep -aq 'secret key' ||
+            stop "MAC_APP_UPDATE_KEY is not a key made by 'tauri signer generate'."
+          /tmp/tauri/node_modules/.bin/tauri signer sign --app-version "$VERSION" dist/Rigkeeper.app.tar.gz > /dev/null ||
+            stop "Signing failed. MAC_APP_UPDATE_KEY_PASSWORD may be missing or wrong."
       # An update signed with any other key would be refused by every copy of
       # Rigkeeper, so stop before publishing it.
       - name: Check it against the key inside the app
         run: |
           jq -r .plugins.updater.pubkey app/tauri.conf.json | base64 -d > /tmp/key.pub
           base64 -d dist/Rigkeeper.app.tar.gz.sig > /tmp/update.minisig
-          minisign -Vm dist/Rigkeeper.app.tar.gz -x /tmp/update.minisig -p /tmp/key.pub
+          minisign -Vm dist/Rigkeeper.app.tar.gz -x /tmp/update.minisig -p /tmp/key.pub || {
+            echo "::error::MAC_APP_UPDATE_KEY doesn't match pubkey in app/tauri.conf.json. Nothing was published."
+            exit 1
+          }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

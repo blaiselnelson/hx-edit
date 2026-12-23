@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked -p rigkeeper-core -p rigkeeper-cli -p hx-proto -p hx-catalog -p hx-usb
+      - if: hashFiles('ui/tests/*.test.js') != ''
+        run: node --test ui/tests/*.test.js
 
   mac:
     needs: test

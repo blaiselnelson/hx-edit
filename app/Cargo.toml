@@ -1,6 +1,6 @@
 [package]
 name = "rigkeeper-app"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 description = "Rigkeeper's window"
@@ -9,8 +9,18 @@ description = "Rigkeeper's window"
 tauri-build = "2"
 
 [dependencies]
+flate2 = "1.1.11"
+p256 = { version = "0.14", features = ["pem"] }
 rigkeeper-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11.3"
+tar = "0.4.47"
 tauri = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+tempfile = "3.27.0"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.192"

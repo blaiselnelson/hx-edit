@@ -9,10 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its older run. Runs on trunk are
+# left alone: one may be publishing a release, or waiting for approval to.
 concurrency:
-  group: ${{ github.ref }}
-  # Never stop a run on trunk: it may be publishing a release.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # The rules on trunk require a check with this exact name.
@@ -51,10 +52,18 @@ jobs:
           kill -0 $app
           screencapture -x /tmp/window.png || true
           kill $app
+      # What Rigkeeper downloads to update itself. Without this setting, tar
+      # adds files that break the app's signature.
+      - name: Pack the app and test updating to it
+        run: |
+          export COPYFILE_DISABLE=1 RIGKEEPER_PACKAGE="$PWD/target/Rigkeeper.app.tar.gz"
+          tar -czf "$RIGKEEPER_PACKAGE" -C /tmp Rigkeeper.app
+          cargo test --locked -p rigkeeper-app -- --include-ignored
+      - run: mkdir dist && cp target/universal-apple-darwin/release/bundle/dmg/*.dmg target/Rigkeeper.app.tar.gz dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Rigkeeper-mac
-          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: dist
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -63,28 +72,75 @@ jobs:
           if-no-files-found: ignore
 
   # A new version number in app/tauri.conf.json publishes a new release once
-  # it is on trunk.
-  release:
+  # it is on trunk and the release has been approved.
+  version:
     needs: mac
     if: github.ref == 'refs/heads/trunk'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+    outputs:
+      new: ${{ steps.check.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          version="$(jq -r .version app/tauri.conf.json)"
+          published="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+          if grep -qxF "v$version" <<< "$published"; then
+            echo "v$version is already published."
+          else
+            echo "new=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The "release" environment holds the signing key. It lets only trunk in,
+  # and only after a reviewer approves. Nothing else may use the key.
+  release:
+    needs: version
+    if: needs.version.outputs.new != ''
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.new }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: Rigkeeper-mac
-          path: dmg
-      - run: |
-          version="v$(jq -r .version app/tauri.conf.json)"
-          if gh release view "$version" > /dev/null 2>&1; then
-            echo "$version is already published."
-          else
-            gh release create "$version" dmg/*.dmg --prerelease --target "$GITHUB_SHA" \
-              --title "Rigkeeper $version" --notes-file docs/release-notes.md
-          fi
+          path: dist
+      # Rigkeeper refuses updates signed with any other key, so stop before
+      # publishing one. The private key is only ever passed through pipes.
+      - name: Sign the update
+        env:
+          KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
+        run: |
+          set -o pipefail
+          stop() { echo "::error::$1 Nothing was published."; exit 1; }
+          [ -n "$KEY" ] || stop "The release environment has no MAC_APP_UPDATE_KEY."
+          mine="$(openssl pkey -pubout -passin pass: 2> /dev/null <<< "$KEY")" ||
+            stop "MAC_APP_UPDATE_KEY is not a private key without a password."
+          apps="$(openssl pkey -pubin -pubout 2> /dev/null < app/update-key.pem)" ||
+            stop "app/update-key.pem is not a public key."
+          [ "$mine" = "$apps" ] || stop "MAC_APP_UPDATE_KEY doesn't match app/update-key.pem."
+          openssl pkey -pubin -noout -text <<< "$apps" | grep -q prime256v1 ||
+            stop "The key has to be a prime256v1 one."
+
+          sum="$(sha256sum dist/Rigkeeper.app.tar.gz | cut -d ' ' -f 1)"
+          jq -cn --arg version "$VERSION" --arg sha256 "$sum" \
+            '{app: "Rigkeeper", $version, $sha256}' > dist/update.json
+          openssl dgst -sha256 -sign <(printf '%s\n' "$KEY") -out dist/update.json.sig dist/update.json ||
+            stop "Signing failed."
+          openssl dgst -sha256 -verify app/update-key.pem -signature dist/update.json.sig dist/update.json ||
+            stop "The signature is wrong."
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "v$VERSION" dist/*.dmg dist/Rigkeeper.app.tar.gz dist/update.json dist/update.json.sig \
+            --prerelease --target "$GITHUB_SHA" --title "Rigkeeper v$VERSION" --notes-file docs/release-notes.md

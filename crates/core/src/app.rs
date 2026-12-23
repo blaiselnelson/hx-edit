@@ -11,6 +11,8 @@ use crate::edit::{self, At, Cell};
 use crate::{device, invalid, view, Result};
 
 const UNDO_STEPS: usize = 200;
+/// The folder that holds what was copied from HX Edit.
+pub const DATA: &str = "hx-edit-data";
 
 /// The presets a change touched, as they were before it.
 struct Step {
@@ -164,7 +166,7 @@ pub enum Command {
 impl App {
     /// `data` is the app's own folder.
     pub fn new(data: PathBuf) -> App {
-        let catalog = Catalog::load(&data.join("hx-edit-data")).ok();
+        let catalog = Catalog::load(&data.join(DATA)).ok();
         App {
             data,
             catalog,
@@ -204,7 +206,7 @@ impl App {
                 };
                 std::fs::create_dir_all(&self.data)
                     .map_err(crate::io("Could not create the app's folder"))?;
-                self.catalog = Some(catalog::import(&from, &self.data.join("hx-edit-data"))?);
+                self.catalog = Some(catalog::import(&from, &self.data.join(DATA))?);
             }
             Command::Open { path } => {
                 let doc = if path.is_dir() {
@@ -292,7 +294,7 @@ impl App {
                 }
                 if document::same_file(&path, &doc.source) {
                     return invalid(
-                        "Choose a different name. Patchwright never changes the file you opened.",
+                        "Choose a different name. Rigkeeper never changes the file you opened.",
                     );
                 }
                 let preset = self.at(slot)?;
@@ -486,14 +488,22 @@ fn apply(
     Ok(None)
 }
 
-/// Where the app keeps its own files on this computer.
+/// Where the app keeps its own files on this computer, bringing over what it
+/// saved when it was called Patchwright.
 pub fn data_folder() -> PathBuf {
+    let (folder, former) = (folder_named("Rigkeeper"), folder_named("Patchwright"));
+    // If this fails, the app asks for the HX Edit data again.
+    let _ = catalog::adopt(&former.join(DATA), &folder.join(DATA));
+    folder
+}
+
+fn folder_named(name: &str) -> PathBuf {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/Patchwright")
+        home.join("Library/Application Support").join(name)
     } else {
-        home.join(".local/share/patchwright")
+        home.join(".local/share").join(name.to_lowercase())
     }
 }

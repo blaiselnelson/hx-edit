@@ -50,6 +50,8 @@ input[type=text], input[type=search], select {
 #bar .gap { width: 8px; }
 #file { flex: 1; text-align: center; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #notice { padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--warn); }
+#update { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#update span { flex: 1; }
 #main { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px 1fr; }
 
 #main.single { grid-template-columns: 1fr; }

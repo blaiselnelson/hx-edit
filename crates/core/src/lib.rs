@@ -1,4 +1,4 @@
-//! The parts of Patchwright that do not need a window: Helix files, the
+//! The parts of Rigkeeper that do not need a window: Helix files, the
 //! rules for editing a preset, and read-only access to a connected Helix.
 
 pub mod app;

@@ -1,22 +1,22 @@
 //! Checks against real HX Edit data and exports, which cannot be shared, so
 //! these run only when told where to find them:
 //!
-//!     PATCHWRIGHT_HX_EDIT="/Applications/Line 6/HX Edit.app" \
-//!     PATCHWRIGHT_FILES=~/helix-exports cargo test -p patchwright-core -- --nocapture
+//!     RIGKEEPER_HX_EDIT="/Applications/Line 6/HX Edit.app" \
+//!     RIGKEEPER_FILES=~/helix-exports cargo test -p rigkeeper-core -- --nocapture
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use patchwright_core::catalog::{self, file_value, Catalog};
-use patchwright_core::document::{is_empty, Document, Kind};
-use patchwright_core::edit::{self, At};
-use patchwright_core::view;
+use rigkeeper_core::catalog::{self, file_value, Catalog};
+use rigkeeper_core::document::{is_empty, Document, Kind};
+use rigkeeper_core::edit::{self, At};
+use rigkeeper_core::view;
 use serde_json::{json, Value};
 
 fn setup() -> Option<(tempfile::TempDir, Catalog, Vec<Document>)> {
-    let vars = ["PATCHWRIGHT_HX_EDIT", "PATCHWRIGHT_FILES"].map(std::env::var_os);
+    let vars = ["RIGKEEPER_HX_EDIT", "RIGKEEPER_FILES"].map(std::env::var_os);
     let [Some(app), Some(files)] = vars else {
-        println!("SKIPPED: PATCHWRIGHT_HX_EDIT and PATCHWRIGHT_FILES are not set");
+        println!("SKIPPED: RIGKEEPER_HX_EDIT and RIGKEEPER_FILES are not set");
         return None;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -31,7 +31,7 @@ fn setup() -> Option<(tempfile::TempDir, Catalog, Vec<Document>)> {
         })
         .map(|p| Document::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())))
         .collect();
-    assert!(!docs.is_empty(), "no Helix files in PATCHWRIGHT_FILES");
+    assert!(!docs.is_empty(), "no Helix files in RIGKEEPER_FILES");
     Some((dir, catalog, docs))
 }
 
@@ -213,7 +213,7 @@ fn a_device_backup_can_be_viewed_but_not_edited() {
     let store = dir.path().join("app");
     std::fs::create_dir_all(&store).unwrap();
     std::fs::rename(dir.path().join("data"), store.join("hx-edit-data")).unwrap();
-    let mut app = patchwright_core::app::App::new(store);
+    let mut app = rigkeeper_core::app::App::new(store);
     let mut run = |command: Value| app.run(serde_json::from_value(command).unwrap());
     run(json!({ "cmd": "open", "path": bundle })).unwrap();
     let slot = json!({ "setlist": 0, "preset": 0 });
@@ -318,4 +318,24 @@ fn edits_to_real_presets_leave_no_loose_ends() {
     }
     println!("{removed} removed, {added} added back, {changed} changed");
     assert!(added > 0 && changed > 0);
+}
+
+#[test]
+fn data_saved_under_the_old_name_is_brought_over_once() {
+    let Some((dir, catalog, _)) = setup() else {
+        return;
+    };
+    let (old, new) = (dir.path().join("data"), dir.path().join("New/data"));
+    catalog::adopt(&dir.path().join("nothing"), &new).unwrap();
+    assert!(!new.exists());
+    catalog::adopt(&old, &new).unwrap();
+    assert_eq!(
+        Catalog::load(&new).unwrap().inner.len(),
+        catalog.inner.len()
+    );
+    assert!(old.is_dir(), "the old copy stays");
+    let marker = new.join("kept");
+    std::fs::write(&marker, "").unwrap();
+    catalog::adopt(&old, &new).unwrap();
+    assert!(marker.exists(), "data already there is not replaced");
 }

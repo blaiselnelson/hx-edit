@@ -143,7 +143,7 @@ impl Document {
             Some("L6Preset") => Document::preset(root, source),
             None if root.pointer("/data/tone").is_some() => Document::preset(root, source),
             Some(other) => invalid(format!(
-                "This is a \"{other}\" file. Patchwright opens .hlx, .hls and .hxb files."
+                "This is a \"{other}\" file. Rigkeeper opens .hlx, .hls and .hxb files."
             )),
             None => invalid("This is not a Helix preset, setlist or backup."),
         }
@@ -189,7 +189,7 @@ impl Document {
         let container = Container::parse(bytes)?;
         if container.version != 1 {
             return invalid(format!(
-                "This backup uses format version {}, which Patchwright does not know.",
+                "This backup uses format version {}, which Rigkeeper does not know.",
                 container.version
             ));
         }
@@ -310,7 +310,7 @@ impl Document {
     pub fn save(&self, path: &Path) -> Result<()> {
         if same_file(path, &self.source) {
             return invalid(
-                "Choose a different name. Patchwright never changes the file you opened.",
+                "Choose a different name. Rigkeeper never changes the file you opened.",
             );
         }
         write_checked(path, &self.encode()?, &self.setlists)

@@ -152,6 +152,7 @@ const actions = {
   undo: () => typing() ? document.execCommand("undo") : act("undo"),
   redo: () => typing() ? document.execCommand("redo") : act("redo"),
   backup: backUp,
+  checkForUpdates: () => checkForUpdates(true),
   async quit() {
     if (backingUp) {
       toast("A backup is running. Stop it before quitting.");
@@ -251,7 +252,7 @@ async function redraw(whole = false) {
   $("file").textContent = doc ? `${state.savedAs || doc.file}${state.dirty ? " (not saved)" : ""}` : "";
   const notices = doc ? [...doc.notes] : [];
   if (doc?.kind === "DeviceCopy") notices.unshift("Backup from your Helix, for viewing only. Routing and assignments are not all shown.");
-  if (doc && doc.device && doc.device !== "Helix Floor") notices.push(`This file is for ${doc.device}. Patchwright is made for Helix Floor.`);
+  if (doc && doc.device && doc.device !== "Helix Floor") notices.push(`This file is for ${doc.device}. Rigkeeper is made for Helix Floor.`);
   if (doc && !state.hasData) notices.push("Import the HX Edit data to see model names and change settings.");
   $("notice").hidden = !notices.length;
   $("notice").textContent = notices.join(" ");
@@ -277,11 +278,11 @@ async function redraw(whole = false) {
 
 function drawStart() {
   $("main").replaceChildren(el("div", { class: "start" },
-    el("h1", {}, "Patchwright"),
+    el("h1", {}, "Rigkeeper"),
     el("p", {}, "Edit Helix presets, setlists and backups on your Mac."),
     !state.hasData && el("section", {},
       el("h2", {}, "First, bring in the HX Edit data"),
-      el("p", {}, "Model names and settings come from your own copy of HX Edit. Patchwright keeps a copy, so it goes on working if you remove HX Edit later."),
+      el("p", {}, "Model names and settings come from your own copy of HX Edit. Rigkeeper keeps a copy, so it goes on working if you remove HX Edit later."),
       state.hxEdit && el("button", { class: "main", onclick: () => importData() }, "Import from HX Edit"), " ",
       el("button", { onclick: () => importFrom({ title: "Choose HX Edit", filters: [{ name: "HX Edit", extensions: ["app"] }] }) }, "Choose HX Edit…"), " ",
       el("button", { onclick: () => importFrom({ title: "Choose the Contents folder", directory: true }) }, "Choose a Contents folder…")),
@@ -644,6 +645,65 @@ function openPicker(use, start) {
   search.focus();
 }
 
+// ----------------------------------------------------------------- updates
+
+const RELEASES = "https://api.github.com/repos/blaiselnelson/hx-edit/releases?per_page=20";
+
+/** [0, 2, 0] from "0.2.0" or "v0.2.0", or null for anything else. */
+const versionParts = (text) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(text)?.slice(1).map(Number) ?? null;
+
+function newer(a, b) {
+  const at = [0, 1, 2].find((i) => a[i] !== b[i]);
+  return at !== undefined && a[at] > b[at];
+}
+
+/** The highest published version. Throws if GitHub can't be asked. */
+async function newestRelease() {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 10000);
+  try {
+    const reply = await fetch(RELEASES, { signal: stop.signal, credentials: "omit", cache: "no-store" });
+    if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
+    return (await reply.json())
+      .filter((r) => !r.draft)
+      .map((r) => versionParts(r.tag_name))
+      .filter(Boolean)
+      .reduce((best, v) => (!best || newer(v, best) ? v : best), null);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Say so if there is a newer Rigkeeper. The check at startup stays silent
+ * when it fails, because the app has to work without the internet.
+ */
+async function checkForUpdates(asked) {
+  if (!tauri) return;
+  let mine, latest;
+  try {
+    mine = await tauri.app.getVersion();
+    latest = await newestRelease();
+    if (!latest) throw new Error("No releases are listed");
+  } catch {
+    if (asked) toast("Couldn’t check for updates. Try again later, or look at the project’s Releases page on GitHub.");
+    return;
+  }
+  const version = latest.join(".");
+  if (!newer(latest, versionParts(mine))) {
+    if (asked) toast(`You have the latest version of Rigkeeper (${mine}).`);
+    return;
+  }
+  if (!asked && localStorage.getItem("skippedVersion") === version) return;
+  const bar = $("update");
+  bar.replaceChildren(
+    el("span", {}, `Rigkeeper ${version} is available. You have ${mine}.`),
+    el("button", { class: "main", onclick: () => attempt(() => tauri.core.invoke("show_release", { version })) }, "See the download"),
+    el("button", { onclick: () => { localStorage.setItem("skippedVersion", version); bar.hidden = true; } }, "Skip this version"),
+    el("button", { onclick: () => (bar.hidden = true) }, "Not now"));
+  bar.hidden = false;
+}
+
 // ------------------------------------------------------------------- start
 
 document.addEventListener("click", (event) => {
@@ -660,3 +720,4 @@ attempt(async () => {
   state = await run("state");
   await redraw(true);
 });
+checkForUpdates(false);

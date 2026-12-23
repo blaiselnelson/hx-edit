@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use patchwright_core::app::{data_folder, App, Command};
-use patchwright_core::device;
+use rigkeeper_core::app::{data_folder, App, Command};
+use rigkeeper_core::device;
 use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
@@ -18,10 +18,7 @@ struct Shared {
 
 #[tauri::command(async)]
 fn run(shared: State<Shared>, command: Command) -> Result<Value, String> {
-    let mut app = shared
-        .app
-        .lock()
-        .map_err(|_| "Please restart Patchwright.")?;
+    let mut app = shared.app.lock().map_err(|_| "Please restart Rigkeeper.")?;
     app.run(command).map_err(|e| e.to_string())
 }
 
@@ -55,6 +52,21 @@ fn cancel_back_up(shared: State<Shared>) {
     shared.cancel.store(true, Ordering::SeqCst);
 }
 
+/// Open a release's page in the browser. The page asks for a version, never
+/// an address, so nothing downloaded can choose where this goes.
+#[tauri::command]
+fn show_release(version: &str) -> Result<(), String> {
+    let plain = version.split('.').count() == 3
+        && version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+    if !plain {
+        return Err("That is not a version number.".into());
+    }
+    let page = format!("https://github.com/blaiselnelson/hx-edit/releases/tag/v{version}");
+    tauri_plugin_opener::open_url(page, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Called once the person has agreed to lose unsaved changes.
 #[tauri::command]
 fn quit(handle: AppHandle) {
@@ -83,15 +95,22 @@ fn menu(handle: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &[
             &Submenu::with_items(
                 handle,
-                "Patchwright",
+                "Rigkeeper",
                 true,
                 &[
                     &PredefinedMenuItem::about(handle, None, None)?,
+                    &MenuItem::with_id(
+                        handle,
+                        "checkForUpdates",
+                        "Check for Updates…",
+                        true,
+                        None::<&str>,
+                    )?,
                     &line()?,
                     &PredefinedMenuItem::hide(handle, None)?,
                     &PredefinedMenuItem::hide_others(handle, None)?,
                     &line()?,
-                    &item("quit", "Quit Patchwright", "CmdOrCtrl+Q")?,
+                    &item("quit", "Quit Rigkeeper", "CmdOrCtrl+Q")?,
                 ],
             )?,
             &Submenu::with_items(
@@ -144,7 +163,13 @@ fn main() {
                 try_to_quit(window.app_handle());
             }
         })
-        .invoke_handler(tauri::generate_handler![run, back_up, cancel_back_up, quit])
+        .invoke_handler(tauri::generate_handler![
+            run,
+            back_up,
+            cancel_back_up,
+            show_release,
+            quit
+        ])
         .run(tauri::generate_context!())
-        .expect("Patchwright could not start");
+        .expect("Rigkeeper could not start");
 }

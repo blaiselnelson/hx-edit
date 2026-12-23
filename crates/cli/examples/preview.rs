@@ -1,16 +1,16 @@
 //! Serves the window's page to a browser on this computer, for working on
 //! it without building the app. For development only.
 //!
-//!     cargo run -p patchwright-cli --example preview
+//!     cargo run -p rigkeeper-cli --example preview
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 
-use patchwright_core::app::{data_folder, App};
+use rigkeeper_core::app::{data_folder, App};
 
 fn main() {
-    let data = std::env::var_os("PATCHWRIGHT_STORE").map_or_else(data_folder, Into::into);
+    let data = std::env::var_os("RIGKEEPER_STORE").map_or_else(data_folder, Into::into);
     let mut app = App::new(data);
     let port = 4747;
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("port 4747 is free");

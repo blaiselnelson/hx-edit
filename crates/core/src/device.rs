@@ -5,7 +5,7 @@
 //! the device. The protocol code is TonePush's (see `vendor/`), whose authors
 //! report it working on a Helix Floor with firmware 3.80.
 //!
-//! Patchwright itself has not been tried on real hardware yet.
+//! Rigkeeper itself has not been tried on real hardware yet.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

@@ -1,13 +1,13 @@
 [package]
-name = "patchwright-cli"
+name = "rigkeeper-cli"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
 [[bin]]
-name = "patchwright"
+name = "rigkeeper"
 path = "src/main.rs"
 
 [dependencies]
-patchwright-core.workspace = true
+rigkeeper-core.workspace = true
 serde_json.workspace = true

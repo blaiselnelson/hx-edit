@@ -15,7 +15,7 @@ rust-version = "1.87"
 hx-proto = { path = "vendor/hx-proto" }
 hx-catalog = { path = "vendor/hx-catalog" }
 hx-usb = { path = "vendor/hx-usb" }
-patchwright-core = { path = "crates/core" }
+rigkeeper-core = { path = "crates/core" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 # Key order and exact numbers must survive a load and save.

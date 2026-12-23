@@ -1,14 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Patchwright",
-  "version": "0.1.0",
-  "identifier": "org.patchwright.editor",
+  "productName": "Rigkeeper",
+  "version": "0.2.0",
+  "identifier": "org.rigkeeper.editor",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Patchwright",
+        "title": "Rigkeeper",
         "width": 1280,
         "height": 820,
         "minWidth": 980,
@@ -17,7 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://api.github.com"
     }
   },
   "bundle": {

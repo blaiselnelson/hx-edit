@@ -279,6 +279,18 @@ pub fn import(chosen: &Path, store: &Path) -> Result<Catalog> {
     Catalog::load(store)
 }
 
+/// Copy data that an earlier version imported, unless there is some already.
+/// The old copy is left alone, so the old version still works.
+pub fn adopt(former: &Path, store: &Path) -> Result<()> {
+    if store.exists() || !former.is_dir() {
+        return Ok(());
+    }
+    if let Some(folder) = store.parent() {
+        std::fs::create_dir_all(folder).map_err(io("Could not create the app's folder"))?;
+    }
+    import(former, store).map(drop)
+}
+
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
         Error::Invalid(e.to_string())

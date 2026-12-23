@@ -1,17 +1,17 @@
-//! Patchwright without a window: check files, and back up a Helix.
+//! Rigkeeper without a window: check files, and back up a Helix.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-use patchwright_core::document::{is_empty, Document};
-use patchwright_core::{app, catalog, device, Result};
+use rigkeeper_core::document::{is_empty, Document};
+use rigkeeper_core::{app, catalog, device, Result};
 
 const HELP: &str = "\
-patchwright check FILE...     Read Helix files and test that they save correctly
-patchwright devices           Show connected Helix devices
-patchwright backup [FOLDER]   Copy everything off a connected Helix Floor
-patchwright import-data [APP] Copy the model data from your HX Edit
+rigkeeper check FILE...     Read Helix files and test that they save correctly
+rigkeeper devices           Show connected Helix devices
+rigkeeper backup [FOLDER]   Copy everything off a connected Helix Floor
+rigkeeper import-data [APP] Copy the model data from your HX Edit
 
 None of these write to the Helix.";
 
@@ -65,7 +65,7 @@ fn check(path: &Path) -> Result<()> {
     if same {
         Ok(())
     } else {
-        Err(patchwright_core::Error::Invalid(
+        Err(rigkeeper_core::Error::Invalid(
             "Please report this file.".into(),
         ))
     }
@@ -109,12 +109,12 @@ fn backup(folder: &str) -> Result<()> {
 
 fn import(chosen: Option<&String>) -> Result<()> {
     let Some(from) = chosen.map(PathBuf::from).or_else(catalog::installed) else {
-        return Err(patchwright_core::Error::Invalid(
+        return Err(rigkeeper_core::Error::Invalid(
             "HX Edit was not found. Give the path to HX Edit.app.".into(),
         ));
     };
-    let store = app::data_folder().join("hx-edit-data");
-    std::fs::create_dir_all(app::data_folder()).map_err(|source| patchwright_core::Error::Io {
+    let store = app::data_folder().join(app::DATA);
+    std::fs::create_dir_all(app::data_folder()).map_err(|source| rigkeeper_core::Error::Io {
         what: "Could not create the app's folder".into(),
         source,
     })?;

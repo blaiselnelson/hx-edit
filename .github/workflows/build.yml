@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --locked -p patchwright-core -p patchwright-cli -p hx-proto -p hx-catalog -p hx-usb
+      - run: cargo test --locked -p rigkeeper-core -p rigkeeper-cli -p hx-proto -p hx-catalog -p hx-usb
 
   mac:
     needs: test
@@ -29,26 +29,26 @@ jobs:
       - run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin
         working-directory: app
       - run: >
-          cargo build --locked --release -p patchwright-cli
-          && ./target/release/patchwright devices
+          cargo build --locked --release -p rigkeeper-cli
+          && ./target/release/rigkeeper devices
       - name: Check the disk image and start the app from it
         run: |
           mkdir /tmp/image
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/image target/universal-apple-darwin/release/bundle/dmg/*.dmg
           ls -l /tmp/image
           test -L /tmp/image/Applications
-          cp -R /tmp/image/Patchwright.app /tmp/
+          cp -R /tmp/image/Rigkeeper.app /tmp/
           hdiutil detach /tmp/image
-          codesign --verify --deep --strict --verbose=2 /tmp/Patchwright.app
-          lipo -archs /tmp/Patchwright.app/Contents/MacOS/*
-          /tmp/Patchwright.app/Contents/MacOS/patchwright-app & app=$!
+          codesign --verify --deep --strict --verbose=2 /tmp/Rigkeeper.app
+          lipo -archs /tmp/Rigkeeper.app/Contents/MacOS/*
+          /tmp/Rigkeeper.app/Contents/MacOS/rigkeeper-app & app=$!
           sleep 15
           kill -0 $app
           screencapture -x /tmp/window.png || true
           kill $app
       - uses: actions/upload-artifact@v4
         with:
-          name: Patchwright-mac
+          name: Rigkeeper-mac
           path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Patchwright-mac
+          name: Rigkeeper-mac
           path: dmg
       - run: |
           version="v$(jq -r .version app/tauri.conf.json)"
@@ -79,5 +79,5 @@ jobs:
             echo "$version is already published."
           else
             gh release create "$version" dmg/*.dmg --prerelease --target "$GITHUB_SHA" \
-              --title "Patchwright $version" --notes-file docs/release-notes.md
+              --title "Rigkeeper $version" --notes-file docs/release-notes.md
           fi

@@ -725,7 +725,7 @@ async function installUpdate(version) {
   updating = true;
   updateBar(`Downloading Rigkeeper ${version}…`);
   const stop = await tauri.event.listen("update-progress", ({ payload }) => {
-    if (payload !== null) updateBar(payload < 100 ? `Downloading Rigkeeper ${version}… ${payload}%` : `Installing Rigkeeper ${version}…`);
+    updateBar(payload < 100 ? `Downloading Rigkeeper ${version}… ${payload}%` : `Installing Rigkeeper ${version}…`);
   });
   try {
     await tauri.core.invoke("install_update", { version });

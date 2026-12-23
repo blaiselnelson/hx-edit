@@ -58,7 +58,7 @@ jobs:
         run: |
           export COPYFILE_DISABLE=1 RIGKEEPER_PACKAGE="$PWD/target/Rigkeeper.app.tar.gz"
           tar -czf "$RIGKEEPER_PACKAGE" -C /tmp Rigkeeper.app
-          cargo test --locked -p rigkeeper-app
+          cargo test --locked -p rigkeeper-app -- --include-ignored
       - run: mkdir dist && cp target/universal-apple-darwin/release/bundle/dmg/*.dmg target/Rigkeeper.app.tar.gz dist/
       - uses: actions/upload-artifact@v4
         with:
@@ -113,41 +113,34 @@ jobs:
         with:
           name: Rigkeeper-mac
           path: dist
-      - name: Install the signing tools
-        run: |
-          npm install --prefix /tmp/tauri --ignore-scripts @tauri-apps/cli@2.13.1
-          sudo apt-get update -q && sudo apt-get install -qy minisign
-      # MAC_APP_UPDATE_KEY_PASSWORD may be missing: the key needn't have one.
+      # Rigkeeper refuses updates signed with any other key, so stop before
+      # publishing one. The private key is only ever passed through pipes.
       - name: Sign the update
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.MAC_APP_UPDATE_KEY_PASSWORD }}
+          KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
         run: |
+          set -o pipefail
           stop() { echo "::error::$1 Nothing was published."; exit 1; }
-          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] ||
-            stop "The release environment has no MAC_APP_UPDATE_KEY."
-          base64 -d <<< "$TAURI_SIGNING_PRIVATE_KEY" 2> /dev/null | grep -aq 'secret key' ||
-            stop "MAC_APP_UPDATE_KEY is not a key made by 'tauri signer generate'."
-          /tmp/tauri/node_modules/.bin/tauri signer sign --app-version "$VERSION" dist/Rigkeeper.app.tar.gz > /dev/null ||
-            stop "Signing failed. MAC_APP_UPDATE_KEY_PASSWORD may be missing or wrong."
-      # An update signed with any other key would be refused by every copy of
-      # Rigkeeper, so stop before publishing it.
-      - name: Check it against the key inside the app
-        run: |
-          jq -r .plugins.updater.pubkey app/tauri.conf.json | base64 -d > /tmp/key.pub
-          base64 -d dist/Rigkeeper.app.tar.gz.sig > /tmp/update.minisig
-          minisign -Vm dist/Rigkeeper.app.tar.gz -x /tmp/update.minisig -p /tmp/key.pub || {
-            echo "::error::MAC_APP_UPDATE_KEY doesn't match pubkey in app/tauri.conf.json. Nothing was published."
-            exit 1
-          }
+          [ -n "$KEY" ] || stop "The release environment has no MAC_APP_UPDATE_KEY."
+          mine="$(openssl pkey -pubout -passin pass: 2> /dev/null <<< "$KEY")" ||
+            stop "MAC_APP_UPDATE_KEY is not a private key without a password."
+          apps="$(openssl pkey -pubin -pubout 2> /dev/null < app/update-key.pem)" ||
+            stop "app/update-key.pem is not a public key."
+          [ "$mine" = "$apps" ] || stop "MAC_APP_UPDATE_KEY doesn't match app/update-key.pem."
+          openssl pkey -pubin -noout -text <<< "$apps" | grep -q prime256v1 ||
+            stop "The key has to be a prime256v1 one."
+
+          sum="$(sha256sum dist/Rigkeeper.app.tar.gz | cut -d ' ' -f 1)"
+          jq -cn --arg version "$VERSION" --arg sha256 "$sum" \
+            '{app: "Rigkeeper", $version, $sha256}' > dist/update.json
+          openssl dgst -sha256 -sign <(printf '%s\n' "$KEY") -out dist/update.json.sig dist/update.json ||
+            stop "Signing failed."
+          openssl dgst -sha256 -verify app/update-key.pem -signature dist/update.json.sig dist/update.json ||
+            stop "The signature is wrong."
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          jq -n --arg version "$VERSION" --rawfile signature dist/Rigkeeper.app.tar.gz.sig \
-            --arg url "https://github.com/$GH_REPO/releases/download/v$VERSION/Rigkeeper.app.tar.gz" \
-            '{$version, platforms: ({url: $url, signature: ($signature | rtrimstr("\n"))}
-              | {"darwin-aarch64": ., "darwin-x86_64": .})}' > dist/latest.json
-          gh release create "v$VERSION" dist/*.dmg dist/Rigkeeper.app.tar.gz dist/latest.json \
+          gh release create "v$VERSION" dist/*.dmg dist/Rigkeeper.app.tar.gz dist/update.json dist/update.json.sig \
             --prerelease --target "$GITHUB_SHA" --title "Rigkeeper v$VERSION" --notes-file docs/release-notes.md

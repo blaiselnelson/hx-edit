@@ -62,24 +62,19 @@ fn show_release(version: &str) -> Result<(), String> {
 }
 
 /// Called once the person has agreed to install this version.
-#[tauri::command]
-async fn install_update(
-    handle: AppHandle,
-    shared: State<'_, Shared>,
-    version: String,
-) -> Result<(), String> {
+#[tauri::command(async)]
+fn install_update(handle: AppHandle, shared: State<Shared>, version: &str) -> Result<(), String> {
     if shared.updating.swap(true, Ordering::SeqCst) {
         return Err("An update is already being installed.".into());
     }
     let mut shown = None;
-    let result = update::install(&handle, &version, |done, total| {
-        let percent = total.filter(|t| *t > 0).map(|t| done * 100 / t);
-        if percent != shown {
-            shown = percent;
+    let current = handle.package_info().version.to_string();
+    let result = update::install(&current, version, |percent| {
+        if shown != Some(percent) {
+            shown = Some(percent);
             let _ = handle.emit("update-progress", percent);
         }
-    })
-    .await;
+    });
     shared.updating.store(false, Ordering::SeqCst);
     result
 }
@@ -172,7 +167,6 @@ fn menu(handle: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shared {
             app: Mutex::new(App::new(data_folder())),
             backing_up: AtomicBool::new(false),

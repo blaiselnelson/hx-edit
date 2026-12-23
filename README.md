@@ -102,7 +102,7 @@ version number in `app/tauri.conf.json` starts a release once it is on `trunk`,
 and the release waits for approval in the `release` environment.
 
 That environment holds the private half of the key that signs updates. The
-public half is `pubkey` in `app/tauri.conf.json`. If the private key is lost,
+public half is `app/update-key.pem`. If the private key is lost,
 installed copies can't update themselves any more, and everyone has to download
 the next version by hand.
 

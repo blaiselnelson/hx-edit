@@ -26,8 +26,5 @@
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "category": "Music",
     "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }
-  },
-  "plugins": {
-    "updater": { "pubkey": "", "requireSignedVersion": true }
   }
 }

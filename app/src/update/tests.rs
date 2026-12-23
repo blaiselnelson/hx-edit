@@ -1,41 +1,49 @@
-//! Updates from a make-believe release, signed with throwaway keys. The
-//! settings are the app's own, apart from the key. Nothing goes online.
+//! Updates from a make-believe release, signed with throwaway keys. Nothing
+//! goes online.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Cursor, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 
-use base64::prelude::{Engine, BASE64_STANDARD};
-use minisign::{KeyAlgorithm, KeyPair};
-use serde_json::{json, Value};
-use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+use p256::ecdsa::signature::Signer;
+use p256::ecdsa::SigningKey;
+use p256::pkcs8::{EncodePublicKey, LineEnding};
 
 use super::*;
 
+const NOW: &str = "0.3.0";
 const NEW: &str = "99.0.0";
 
-fn keys() -> KeyPair {
-    KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap()
+fn signer(seed: u8) -> SigningKey {
+    SigningKey::from_slice(&[seed; 32]).unwrap()
 }
 
-/// A signature as `tauri signer sign --app-version` makes it.
-fn sign(keys: &KeyPair, package: &[u8], version: &str) -> String {
-    let comment = format!("timestamp:1\tfile:Rigkeeper.app.tar.gz\tversion:{version}");
-    let signature = minisign::sign(
-        Some(&keys.pk),
-        &keys.sk,
-        Cursor::new(package),
-        Some(&comment),
-        None,
-    );
-    BASE64_STANDARD.encode(signature.unwrap().into_string())
+fn public(key: &SigningKey) -> String {
+    key.verifying_key()
+        .to_public_key_pem(LineEnding::LF)
+        .unwrap()
 }
 
-/// Serve files on this computer until the test ends.
-fn serve(files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) -> String {
+type Files = HashMap<&'static str, Vec<u8>>;
+
+fn release(key: &SigningKey, app: &str, version: &str, package: &[u8]) -> Files {
+    let sum: String = Sha256::digest(package)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let manifest = format!(r#"{{"app":"{app}","version":"{version}","sha256":"{sum}"}}"#);
+    let signature: DerSignature = key.sign(manifest.as_bytes());
+    HashMap::from([
+        ("/update.json", manifest.into_bytes()),
+        ("/update.json.sig", signature.as_bytes().to_vec()),
+        ("/Rigkeeper.app.tar.gz", package.to_vec()),
+    ])
+}
+
+/// Serve files on this computer until the tests end.
+fn serve(files: Files) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let files = files(&base);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
@@ -61,95 +69,131 @@ fn serve(files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) -> String {
     base
 }
 
-fn release(version: &str, signature: &str, package: &[u8]) -> String {
-    serve(|base| {
-        let platform = json!({ "url": format!("{base}/package"), "signature": signature });
-        let manifest = json!({ "version": version, "platforms": {
-            "darwin-aarch64": platform, "darwin-x86_64": platform,
-            "linux-x86_64": platform, "linux-aarch64": platform,
-        }});
-        HashMap::from([
-            ("/latest.json".into(), manifest.to_string().into_bytes()),
-            ("/package".into(), package.to_vec()),
-        ])
-    })
-}
-
-fn app(trusted: &KeyPair) -> tauri::App<MockRuntime> {
-    let settings: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
-    let mut updater = settings["plugins"]["updater"].clone();
-    updater["pubkey"] = BASE64_STANDARD
-        .encode(trusted.pk.to_box().unwrap().to_string())
-        .into();
-    let mut context = mock_context(noop_assets());
-    context.package_info_mut().version = "0.3.0".parse().unwrap();
-    context
-        .config_mut()
-        .plugins
-        .0
-        .insert("updater".into(), updater);
-    mock_builder()
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .build(context)
-        .unwrap()
-}
-
-fn get(trusted: &KeyPair, base: &str, version: &str) -> Result<Vec<u8>, String> {
-    let updater = app(trusted).handle().updater_builder();
-    let manifest = format!("{base}/latest.json");
-    tauri::async_runtime::block_on(fetch(updater, &manifest, version, |_, _| {})).map(|(_, p)| p)
-}
-
 #[test]
-fn a_properly_signed_update_is_accepted() {
-    let keys = keys();
-    let base = release(NEW, &sign(&keys, b"new app", NEW), b"new app");
-    assert_eq!(get(&keys, &base, NEW).unwrap(), b"new app");
+fn a_properly_signed_update_is_accepted_and_progress_reaches_the_end() {
+    let package = vec![7; 300_000];
+    let base = serve(release(&signer(1), "Rigkeeper", NEW, &package));
+    let mut heard = Vec::new();
+    let got = fetch(&base, &public(&signer(1)), NOW, NEW, |p| heard.push(p)).unwrap();
+    assert!(got == package);
+    assert_eq!(heard.last(), Some(&100));
+    assert!(heard.is_sorted());
+}
+
+/// Releases are signed by openssl, so its signatures have to be understood.
+#[test]
+fn a_signature_made_by_openssl_is_accepted() {
+    let base = serve(HashMap::from([
+        (
+            "/update.json",
+            include_bytes!("openssl/update.json").to_vec(),
+        ),
+        (
+            "/update.json.sig",
+            include_bytes!("openssl/update.json.sig").to_vec(),
+        ),
+        ("/Rigkeeper.app.tar.gz", b"new app".to_vec()),
+    ]));
+    let key = include_str!("openssl/key.pem");
+    assert_eq!(fetch(&base, key, NOW, NEW, |_| {}).unwrap(), b"new app");
 }
 
 #[test]
 fn anything_else_is_refused() {
-    let (ours, theirs) = (keys(), keys());
-    let good = sign(&ours, b"new app", NEW);
-    for (what, base, expected) in [
+    let ours = signer(1);
+    let good = || release(&ours, "Rigkeeper", NEW, b"new app");
+    let with = |name, data: &[u8]| {
+        let mut files = good();
+        files.insert(name, data.to_vec());
+        files
+    };
+    let without = |name| {
+        let mut files = good();
+        files.remove(name);
+        files
+    };
+    let relabelled = String::from_utf8(good()["/update.json"].clone())
+        .unwrap()
+        .replace(NEW, "99.0.1");
+    for (what, files, version, expected) in [
         (
-            "changed after signing",
-            release(NEW, &good, b"bad app"),
-            "ignature",
+            "package changed",
+            with("/Rigkeeper.app.tar.gz", b"bad app"),
+            NEW,
+            "was changed",
+        ),
+        (
+            "package cut short",
+            with("/Rigkeeper.app.tar.gz", b"new"),
+            NEW,
+            "was changed",
+        ),
+        (
+            "manifest changed",
+            with("/update.json", relabelled.as_bytes()),
+            "99.0.1",
+            "wasn't signed",
         ),
         (
             "signed by someone else",
-            release(NEW, &sign(&theirs, b"new app", NEW), b"new app"),
-            "key",
+            release(&signer(2), "Rigkeeper", NEW, b"new app"),
+            NEW,
+            "wasn't signed",
         ),
-        ("not signed", release(NEW, "", b"new app"), ""),
+        (
+            "empty signature",
+            with("/update.json.sig", b""),
+            NEW,
+            "wasn't signed",
+        ),
+        (
+            "nonsense signature",
+            with("/update.json.sig", &[0x30; 70]),
+            NEW,
+            "wasn't signed",
+        ),
+        ("no signature", without("/update.json.sig"), NEW, "404"),
         (
             "an old release passed off as new",
-            release(NEW, &sign(&ours, b"new app", "0.1.0"), b"new app"),
-            "version",
+            release(&ours, "Rigkeeper", "0.1.0", b"new app"),
+            NEW,
+            "different version",
         ),
         (
-            "a different version from the one agreed to",
-            release("98.0.0", &sign(&ours, b"new app", "98.0.0"), b"new app"),
-            "version it should",
+            "another app signed with the same key",
+            release(&ours, "Other", NEW, b"new app"),
+            NEW,
+            "different version",
         ),
         (
             "older than this one",
-            release("0.2.0", &sign(&ours, b"new app", "0.2.0"), b"new app"),
-            "version it should",
+            release(&ours, "Rigkeeper", "0.2.9", b"new app"),
+            "0.2.9",
+            "isn't newer",
         ),
-        ("no such release", serve(|_| HashMap::new()), "release"),
-        ("no internet", "http://127.0.0.1:1".into(), ""),
+        (
+            "the same as this one",
+            release(&ours, "Rigkeeper", NOW, b"new app"),
+            NOW,
+            "isn't newer",
+        ),
+        ("no package", without("/Rigkeeper.app.tar.gz"), NEW, "404"),
     ] {
-        let version = if what == "older than this one" {
-            "0.2.0"
-        } else {
-            NEW
-        };
-        let error = get(&ours, &base, version).expect_err(what);
-        println!("{what}: {error}");
+        let error = fetch(&serve(files), &public(&ours), NOW, version, |_| {}).expect_err(what);
         assert!(error.contains(expected), "{what}: {error}");
     }
+    let offline = fetch("http://127.0.0.1:1", &public(&ours), NOW, NEW, |_| {});
+    assert!(offline.unwrap_err().contains("download failed"));
+    let no_key = fetch(&serve(good()), "not a key", NOW, NEW, |_| {});
+    assert!(no_key.unwrap_err().contains("no key"));
+}
+
+#[test]
+fn the_key_built_into_the_app_can_be_read_and_did_not_sign_the_tests() {
+    VerifyingKey::from_public_key_pem(KEY).unwrap();
+    let base = serve(release(&signer(1), "Rigkeeper", NEW, b"new app"));
+    let error = fetch(&base, KEY, NOW, NEW, |_| {}).unwrap_err();
+    assert!(error.contains("wasn't signed"), "{error}");
 }
 
 #[test]
@@ -163,76 +207,89 @@ fn only_plain_versions_become_addresses() {
         "1.2.3/../../evil",
         "1.2.x",
         "v1.2.3",
+        "+1.2.3",
     ] {
         assert!(page(bad).is_err(), "{bad}");
     }
+    assert!(numbers("0.10.0") > numbers("0.9.9"));
 }
 
 #[test]
-fn it_says_so_when_run_from_a_place_that_cannot_change() {
-    let inside = "Rigkeeper.app/Contents/MacOS/rigkeeper-app";
-    let replaceable = |folder: &str| super::replaceable(&Path::new(folder).join(inside));
-    assert!(replaceable("/Applications"));
-    assert!(!replaceable("/Volumes/Rigkeeper"));
-    assert!(!replaceable(
-        "/private/var/folders/x/T/AppTranslocation/123/d"
-    ));
+fn it_finds_the_app_and_says_so_when_it_cannot_be_replaced() {
+    let replaceable = |folder: &str| {
+        super::replaceable(&Path::new(folder).join("Rigkeeper.app/Contents/MacOS/rigkeeper-app"))
+    };
+    assert_eq!(
+        replaceable("/Applications").unwrap(),
+        Path::new("/Applications/Rigkeeper.app")
+    );
+    assert!(replaceable("/Volumes/Rigkeeper").is_err());
+    assert!(replaceable("/private/var/folders/x/T/AppTranslocation/123/d").is_err());
+    assert!(super::replaceable(Path::new("/usr/bin/rigkeeper-app")).is_err());
+}
+
+fn pack(name: &str) -> Vec<u8> {
+    let zip = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+    let mut tar = tar::Builder::new(zip);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(3);
+    header.set_mode(0o755);
+    tar.append_data(&mut header, name, &b"new"[..]).unwrap();
+    tar.into_inner().unwrap().finish().unwrap()
 }
 
 /// Swaps a real app folder. Set `RIGKEEPER_PACKAGE` to use a built one.
-#[cfg(target_os = "macos")]
 #[test]
 fn installing_replaces_the_app_and_a_broken_package_does_not() {
     let place = tempfile::tempdir().unwrap();
-    let installed = place.path().join("Rigkeeper.app");
-    let program = installed.join("Contents/MacOS/rigkeeper-app");
+    // It may have been renamed, and has to keep that name.
+    let app = place.path().join("My Rigkeeper.app");
+    let program = app.join("Contents/MacOS/rigkeeper-app");
     std::fs::create_dir_all(program.parent().unwrap()).unwrap();
     std::fs::write(&program, "old").unwrap();
+    std::fs::write(app.join("leftover"), "old").unwrap();
+    let alone = || std::fs::read_dir(place.path()).unwrap().count() == 1;
 
     let built = std::env::var_os("RIGKEEPER_PACKAGE");
     let package = match &built {
         Some(path) => std::fs::read(path).unwrap(),
-        None => {
-            let zip = flate2::write::GzEncoder::new(Vec::new(), Default::default());
-            let mut tar = tar::Builder::new(zip);
-            let mut header = tar::Header::new_gnu();
-            header.set_size(3);
-            header.set_mode(0o755);
-            tar.append_data(
-                &mut header,
-                "Rigkeeper.app/Contents/MacOS/rigkeeper-app",
-                &b"new"[..],
-            )
-            .unwrap();
-            tar.into_inner().unwrap().finish().unwrap()
-        }
+        None => pack("Rigkeeper.app/Contents/MacOS/rigkeeper-app"),
     };
+    for broken in [
+        &package[..package.len() / 2],
+        b"",
+        &pack("Else.app/Contents/x"),
+    ] {
+        replace(&app, broken).unwrap_err();
+        assert_eq!(std::fs::read(&program).unwrap(), b"old");
+        assert!(alone());
+    }
 
-    let keys = keys();
-    let install = |package: &[u8]| {
-        let base = release(NEW, &sign(&keys, package, NEW), package);
-        let app = app(&keys);
-        let updater = app.handle().updater_builder().executable_path(&program);
-        let (update, package) = tauri::async_runtime::block_on(fetch(
-            updater,
-            &format!("{base}/latest.json"),
-            NEW,
-            |_, _| {},
-        ))
-        .unwrap();
-        update.install(package)
-    };
-
-    install(&package[..package.len() / 2]).expect_err("half a package");
-    assert_eq!(std::fs::read(&program).unwrap(), b"old");
-
-    install(&package).unwrap();
+    replace(&app, &package).unwrap();
     assert_ne!(std::fs::read(&program).unwrap(), b"old");
+    assert!(!app.join("leftover").exists());
+    assert!(alone());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode();
+        assert_eq!(mode(&program) & 0o111, 0o111, "it can be started");
+        assert_eq!(mode(&app) & 0o055, 0o055, "by every account");
+    }
     if built.is_some() {
         let check = std::process::Command::new("codesign")
             .args(["--verify", "--deep", "--strict"])
-            .arg(&installed)
+            .arg(&app)
             .status();
         assert!(check.unwrap().success());
     }
+}
+
+/// Follows GitHub's own redirect to a published file. The build runs this.
+#[test]
+#[ignore = "goes online"]
+fn it_can_download_from_github() {
+    let url = address("download", "0.2.0").unwrap() + "/Rigkeeper_0.2.0_universal.dmg";
+    assert!(download(&url, LARGEST, |_| {}).unwrap().len() > 1_000_000);
+    assert!(download(&url, 1000, |_| {}).is_err(), "too large");
 }
